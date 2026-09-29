@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"math"
 	"net/http"
 	"os"
@@ -33,6 +35,16 @@ const (
 	defaultChunkSeconds = 300
 
 	cloudflareAIRunURLFormat = "https://api.cloudflare.com/client/v4/accounts/%s/ai/run/%s"
+
+	// maxChunkAttempts bounds how many times a single chunk is sent before
+	// the whole transcription fails. Workers AI intermittently returns 5xx
+	// ("Server Error") on individual requests; without a per-chunk retry one
+	// flaky chunk discards every chunk already transcribed for a long video.
+	maxChunkAttempts = 4
+
+	// defaultChunkRetryDelay is the backoff before the first retry; it doubles
+	// on each subsequent attempt (2s, 4s, 8s).
+	defaultChunkRetryDelay = 2 * time.Second
 )
 
 // CloudflareAITranscriber implements the Transcriber interface (the "v2"
@@ -49,6 +61,7 @@ type CloudflareAITranscriber struct {
 	ChunkSeconds int
 
 	httpClient HTTPClient
+	retryDelay time.Duration
 }
 
 // NewCloudflareAITranscriber creates a new CloudflareAITranscriber.
@@ -71,6 +84,7 @@ func NewCloudflareAITranscriber(accountID, apiToken, model string, chunkSeconds 
 		Model:        model,
 		ChunkSeconds: chunkSeconds,
 		httpClient:   client,
+		retryDelay:   defaultChunkRetryDelay,
 	}
 }
 
@@ -131,6 +145,15 @@ func (t *CloudflareAITranscriber) Transcribe(ctx context.Context, audioFilePath 
 	return segmentsToSRT(allSegments), nil
 }
 
+// retryableError marks a chunk failure worth retrying: transport errors,
+// HTTP 429, and HTTP 5xx. Anything else (4xx, bad request body) fails fast.
+type retryableError struct{ err error }
+
+func (e *retryableError) Error() string { return e.err.Error() }
+func (e *retryableError) Unwrap() error { return e.err }
+
+// transcribeChunk sends one chunk to Workers AI, retrying transient failures
+// with exponential backoff up to maxChunkAttempts.
 func (t *CloudflareAITranscriber) transcribeChunk(ctx context.Context, chunkPath string) (*cloudflareAIResult, error) {
 	audioBytes, err := os.ReadFile(chunkPath)
 	if err != nil {
@@ -144,6 +167,32 @@ func (t *CloudflareAITranscriber) transcribeChunk(ctx context.Context, chunkPath
 		return nil, fmt.Errorf("failed to marshal request body: %w", err)
 	}
 
+	delay := t.retryDelay
+	for attempt := 1; ; attempt++ {
+		result, err := t.postChunk(ctx, reqBody)
+		if err == nil {
+			return result, nil
+		}
+
+		var retryable *retryableError
+		if !errors.As(err, &retryable) || attempt >= maxChunkAttempts || ctx.Err() != nil {
+			if attempt > 1 {
+				return nil, fmt.Errorf("%w (after %d attempts)", err, attempt)
+			}
+			return nil, err
+		}
+
+		log.Printf("Workers AI chunk request failed (attempt %d/%d), retrying in %s: %v", attempt, maxChunkAttempts, delay, err)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(delay):
+		}
+		delay *= 2
+	}
+}
+
+func (t *CloudflareAITranscriber) postChunk(ctx context.Context, reqBody []byte) (*cloudflareAIResult, error) {
 	runURL := fmt.Sprintf(cloudflareAIRunURLFormat, t.AccountID, t.Model)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, runURL, bytes.NewReader(reqBody))
 	if err != nil {
@@ -154,13 +203,19 @@ func (t *CloudflareAITranscriber) transcribeChunk(ctx context.Context, chunkPath
 
 	resp, err := t.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("request failed: %w", err)
+		return nil, &retryableError{fmt.Errorf("request failed: %w", err)}
 	}
 	defer resp.Body.Close()
 
+	transient := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
+
 	var data cloudflareAIResponse
 	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
-		return nil, fmt.Errorf("failed to decode response (status %d): %w", resp.StatusCode, err)
+		err = fmt.Errorf("failed to decode response (status %d): %w", resp.StatusCode, err)
+		if transient {
+			return nil, &retryableError{err}
+		}
+		return nil, err
 	}
 
 	if resp.StatusCode != http.StatusOK || !data.Success {
@@ -172,7 +227,11 @@ func (t *CloudflareAITranscriber) transcribeChunk(ctx context.Context, chunkPath
 			}
 			message = strings.Join(parts, "; ")
 		}
-		return nil, fmt.Errorf("workers AI request failed: %s", message)
+		err := fmt.Errorf("workers AI request failed: %s", message)
+		if transient {
+			return nil, &retryableError{err}
+		}
+		return nil, err
 	}
 
 	return &data.Result, nil

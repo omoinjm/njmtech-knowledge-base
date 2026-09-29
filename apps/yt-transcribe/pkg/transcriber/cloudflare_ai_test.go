@@ -222,6 +222,148 @@ func TestCloudflareAITranscribe_APIError(t *testing.T) {
 	}
 }
 
+// jsonResponse builds an *http.Response whose body is the JSON encoding of v.
+func jsonResponse(status int, v any) *http.Response {
+	payload, _ := json.Marshal(v)
+	return &http.Response{
+		StatusCode: status,
+		Body:       io.NopCloser(strings.NewReader(string(payload))),
+	}
+}
+
+func serverErrorBody() cloudflareAIResponse {
+	return cloudflareAIResponse{
+		Success: false,
+		Errors: []struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		}{{Code: 3040, Message: "Server Error"}},
+	}
+}
+
+func successBody(text string) cloudflareAIResponse {
+	return cloudflareAIResponse{
+		Success: true,
+		Result: cloudflareAIResult{
+			Text:     text,
+			Segments: []cloudflareAISegment{{Start: 0, End: 1, Text: text}},
+		},
+	}
+}
+
+func TestCloudflareAITranscribe_RetriesTransientChunkFailures(t *testing.T) {
+	fakeFFmpegChunker(t, 2)
+
+	// Chunk 1 succeeds; chunk 2 hits a JSON 500, a transport error and a
+	// non-JSON 502 before succeeding on its 4th attempt.
+	var requestCount int
+	mockClient := &MockHTTPClient{
+		DoFunc: func(req *http.Request) (*http.Response, error) {
+			requestCount++
+			switch requestCount {
+			case 1:
+				return jsonResponse(http.StatusOK, successBody("first")), nil
+			case 2:
+				return jsonResponse(http.StatusInternalServerError, serverErrorBody()), nil
+			case 3:
+				return nil, fmt.Errorf("connection reset by peer")
+			case 4:
+				return &http.Response{
+					StatusCode: http.StatusBadGateway,
+					Body:       io.NopCloser(strings.NewReader("<html>bad gateway</html>")),
+				}, nil
+			default:
+				return jsonResponse(http.StatusOK, successBody("second")), nil
+			}
+		},
+	}
+
+	tr := NewCloudflareAITranscriber("test-acct", "test-token", "", 10, mockClient)
+	tr.retryDelay = 0
+
+	srt, err := tr.Transcribe(context.Background(), "/path/to/audio.wav")
+	if err != nil {
+		t.Fatalf("expected retries to recover, got: %v", err)
+	}
+	if requestCount != 5 {
+		t.Fatalf("expected 5 requests (1 + 4 attempts), got %d", requestCount)
+	}
+
+	expected := "1\n00:00:00,000 --> 00:00:01,000\nfirst\n\n" +
+		"2\n00:00:10,000 --> 00:00:11,000\nsecond\n\n"
+	if srt != expected {
+		t.Fatalf("expected SRT:\n%q\ngot:\n%q", expected, srt)
+	}
+}
+
+func TestCloudflareAITranscribe_GivesUpAfterMaxAttempts(t *testing.T) {
+	fakeFFmpegChunker(t, 1)
+
+	var requestCount int
+	mockClient := &MockHTTPClient{
+		DoFunc: func(req *http.Request) (*http.Response, error) {
+			requestCount++
+			return jsonResponse(http.StatusInternalServerError, serverErrorBody()), nil
+		},
+	}
+
+	tr := NewCloudflareAITranscriber("test-acct", "test-token", "", 10, mockClient)
+	tr.retryDelay = 0
+
+	_, err := tr.Transcribe(context.Background(), "/path/to/audio.wav")
+	if err == nil || !strings.Contains(err.Error(), "Server Error") || !strings.Contains(err.Error(), "after 4 attempts") {
+		t.Fatalf("expected Server Error after 4 attempts, got: %v", err)
+	}
+	if requestCount != maxChunkAttempts {
+		t.Fatalf("expected %d requests, got %d", maxChunkAttempts, requestCount)
+	}
+}
+
+func TestCloudflareAITranscribe_DoesNotRetryClientErrors(t *testing.T) {
+	fakeFFmpegChunker(t, 1)
+
+	var requestCount int
+	mockClient := &MockHTTPClient{
+		DoFunc: func(req *http.Request) (*http.Response, error) {
+			requestCount++
+			return jsonResponse(http.StatusBadRequest, serverErrorBody()), nil
+		},
+	}
+
+	tr := NewCloudflareAITranscriber("test-acct", "test-token", "", 10, mockClient)
+	tr.retryDelay = 0
+
+	if _, err := tr.Transcribe(context.Background(), "/path/to/audio.wav"); err == nil {
+		t.Fatal("expected an error for HTTP 400")
+	}
+	if requestCount != 1 {
+		t.Fatalf("expected 4xx to fail without retrying, got %d requests", requestCount)
+	}
+}
+
+func TestCloudflareAITranscribe_StopsRetryingWhenContextCancelled(t *testing.T) {
+	fakeFFmpegChunker(t, 1)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	var requestCount int
+	mockClient := &MockHTTPClient{
+		DoFunc: func(req *http.Request) (*http.Response, error) {
+			requestCount++
+			cancel()
+			return jsonResponse(http.StatusInternalServerError, serverErrorBody()), nil
+		},
+	}
+
+	tr := NewCloudflareAITranscriber("test-acct", "test-token", "", 10, mockClient)
+
+	if _, err := tr.Transcribe(ctx, "/path/to/audio.wav"); err == nil {
+		t.Fatal("expected an error after cancellation")
+	}
+	if requestCount != 1 {
+		t.Fatalf("expected no retry after cancellation, got %d requests", requestCount)
+	}
+}
+
 func TestCloudflareAITranscribe_NoChunksProduced(t *testing.T) {
 	fakeFFmpegChunker(t, 0)
 
