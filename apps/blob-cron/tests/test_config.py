@@ -32,3 +32,51 @@ def test_validate_config_all_vars_present(monkeypatch):
         config.validate_config()
     except ValueError:
         pytest.fail("validate_config() raised ValueError unexpectedly!")
+
+
+def test_load_secrets_skips_when_disabled(monkeypatch):
+    from njm_blob_cron import secrets
+
+    monkeypatch.setenv("INFISICAL_ENABLED", "false")
+    monkeypatch.setenv("INFISICAL_UNIVERSAL_AUTH_CLIENT_ID", "cid")
+    monkeypatch.setenv("INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET", "csecret")
+    monkeypatch.setenv("INFISICAL_PROJECT_ID", "proj")
+    secrets.load_secrets(force=True)
+
+
+def test_load_secrets_accepts_universal_auth_env_vars(monkeypatch):
+    from types import SimpleNamespace
+    from njm_blob_cron import secrets
+
+    monkeypatch.delenv("INFISICAL_ENABLED", raising=False)
+    monkeypatch.delenv("INFISICAL_CLIENT_ID", raising=False)
+    monkeypatch.delenv("INFISICAL_CLIENT_SECRET", raising=False)
+    monkeypatch.setenv("INFISICAL_UNIVERSAL_AUTH_CLIENT_ID", "ua-id")
+    monkeypatch.setenv("INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET", "ua-secret")
+    monkeypatch.setenv("INFISICAL_PROJECT_ID", "proj-1")
+    monkeypatch.delenv("CLOUDFLARE_AI_API_TOKEN", raising=False)
+
+    captured = {}
+
+    class FakeClient:
+        def __init__(self, host):
+            captured["host"] = host
+            self.auth = SimpleNamespace(
+                universal_auth=SimpleNamespace(
+                    login=lambda client_id, client_secret: captured.update(
+                        {"client_id": client_id, "client_secret": client_secret}
+                    )
+                )
+            )
+            self.secrets = SimpleNamespace(
+                list_secrets=lambda **kwargs: SimpleNamespace(
+                    secrets=[SimpleNamespace(secretKey="CLOUDFLARE_AI_API_TOKEN", secretValue="loaded-token")]
+                )
+            )
+
+    monkeypatch.setattr(secrets, "InfisicalSDKClient", FakeClient)
+    secrets.load_secrets(force=True)
+
+    assert captured["client_id"] == "ua-id"
+    assert captured["client_secret"] == "ua-secret"
+    assert os.environ["CLOUDFLARE_AI_API_TOKEN"] == "loaded-token"

@@ -26,3 +26,12 @@ def test_build_prompt(markdown_transformer):
     prompt = markdown_transformer._build_prompt(text)
     assert "You are an expert technical writer" in prompt
     assert "This is a test transcript." in prompt
+
+
+def test_build_prompt_truncates_long_transcript(markdown_transformer):
+    from njm_blob_cron.processing.markdown_transformer import MAX_TRANSCRIPT_CHARS
+
+    long_text = "a" * (MAX_TRANSCRIPT_CHARS + 500)
+    prompt = markdown_transformer._build_prompt(long_text)
+    assert "[Transcript truncated due to length]" in prompt
+    assert "a" * (MAX_TRANSCRIPT_CHARS + 1) not in prompt

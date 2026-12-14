@@ -154,7 +154,10 @@ def _parse_list_response(xml_payload: str):
     if root.tag.startswith("{"):
         namespace = root.tag.split("}", 1)[0] + "}"
 
-    return root.findall(f"{namespace}Contents")
+    contents = root.findall(f"{namespace}Contents")
+    is_truncated = (root.findtext(f"{namespace}IsTruncated") or "").strip().lower() == "true"
+    next_token = root.findtext(f"{namespace}NextContinuationToken")
+    return contents, is_truncated, next_token
 
 
 def _extract_object_key_from_url(settings, value: str) -> str:
@@ -195,24 +198,36 @@ async def _object_exists(settings, pathname: str) -> bool:
 
 
 async def list_blobs(settings):
-    params = {"list-type": "2", "max-keys": "1000", "prefix": settings.BLOB_PREFIX}
-    response = await _signed_fetch(
-        settings,
-        "GET",
-        _bucket_base_url(settings),
-        params=params,
-    )
+    blobs_list = []
+    continuation_token = None
 
-    if response.status != 200:
-        try:
-            details = await response.json()
-        except Exception:
-            details = await response.text()
-        raise RuntimeError(
-            f"Blob API request failed (status {response.status}): {details}"
+    while True:
+        params = {"list-type": "2", "max-keys": "1000", "prefix": settings.BLOB_PREFIX}
+        if continuation_token:
+            params["continuation-token"] = continuation_token
+
+        response = await _signed_fetch(
+            settings,
+            "GET",
+            _bucket_base_url(settings),
+            params=params,
         )
 
-    blobs_list = _parse_list_response(await response.text())
+        if response.status != 200:
+            try:
+                details = await response.json()
+            except Exception:
+                details = await response.text()
+            raise RuntimeError(
+                f"Blob API request failed (status {response.status}): {details}"
+            )
+
+        page_items, is_truncated, next_token = _parse_list_response(await response.text())
+        blobs_list.extend(page_items)
+
+        if not is_truncated or not next_token:
+            break
+        continuation_token = next_token
 
     groups = {}
     for blob in blobs_list:

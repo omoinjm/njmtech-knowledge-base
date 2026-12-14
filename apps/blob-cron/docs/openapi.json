@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "blob-cron Worker API",
-    "description": "Cloudflare Worker API for the blob-cron job \u2014 scans directories, transforms markdown, and uploads to blob storage.\n\nAll `/admin/*` routes require `Authorization: Bearer <BLOB_CRON_ADMIN_TOKEN>`.",
+    "description": "Cloudflare Worker API for the blob-cron job \u2014 reads pending transcribed media_items from D1 (and scans blob storage), transforms transcripts into structured Markdown via Cloudflare Workers AI, and updates media_items.notes_url.\n\nAll `/admin/*` routes require `Authorization: Bearer <BLOB_CRON_ADMIN_TOKEN>`.",
     "version": "1.0.0"
   },
   "servers": [
@@ -38,6 +38,17 @@
           }
         }
       },
+      "AdminStateResponse": {
+        "type": "object",
+        "properties": {
+          "blobCron": {
+            "$ref": "#/components/schemas/ContainerState"
+          },
+          "reprocessAll": {
+            "$ref": "#/components/schemas/ContainerState"
+          }
+        }
+      },
       "RunResponse": {
         "type": "object",
         "properties": {
@@ -57,6 +68,7 @@
             "enum": [
               "success",
               "error",
+              "idle",
               "no result yet"
             ]
           },
@@ -67,6 +79,34 @@
             "type": "string",
             "format": "date-time"
           }
+        }
+      },
+      "TestEnvResponse": {
+        "type": "object",
+        "description": "Boolean map of whether each env var is configured on the Worker.",
+        "properties": {
+          "UPLOAD_BLOB_API_URL": { "type": "boolean" },
+          "UPLOAD_BLOB_API_TOKEN": { "type": "boolean" },
+          "CLOUDFLARE_ACCOUNT_ID": { "type": "boolean" },
+          "CLOUDFLARE_D1_DATABASE_ID": { "type": "boolean" },
+          "CLOUDFLARE_D1_API_TOKEN": { "type": "boolean" },
+          "CLOUDFLARE_AI_API_TOKEN": { "type": "boolean" },
+          "CLOUDFLARE_AI_MODEL": { "type": "boolean" },
+          "ROOT_SCAN_FOLDER": { "type": "boolean" },
+          "INFISICAL_ENABLED": { "type": "boolean" },
+          "INFISICAL_PROJECT_ID": { "type": "boolean" },
+          "INFISICAL_ENVIRONMENT": { "type": "boolean" },
+          "INFISICAL_CLIENT_ID": { "type": "boolean" },
+          "INFISICAL_CLIENT_SECRET": { "type": "boolean" }
+        }
+      },
+      "TestDbResponse": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean" },
+          "d1_configured": { "type": "boolean" },
+          "media_items_count": { "type": "integer" },
+          "pending_notes_count": { "type": "integer" }
         }
       },
       "ServiceInfoResponse": {
@@ -108,8 +148,35 @@
     "/admin/run": {
       "post": {
         "summary": "Trigger blob-cron job",
-        "description": "Starts the blob-cron container on demand. Also runs on a cron every minute.",
+        "description": "Starts the blob-cron container on demand. Also runs on a cron every 15 minutes.",
         "operationId": "triggerRun",
+        "security": [
+          {
+            "adminBearer": []
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Job started.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized."
+          }
+        }
+      }
+    },
+    "/admin/jobs/reprocess-all": {
+      "post": {
+        "summary": "Reprocess all transcribed media items",
+        "description": "Starts the reprocess-all container with -reprocess-all to regenerate Markdown notes and overwrite notes_url for all transcribed items.",
+        "operationId": "triggerReprocessAll",
         "security": [
           {
             "adminBearer": []
@@ -135,7 +202,7 @@
     "/admin/state": {
       "get": {
         "summary": "Container state",
-        "description": "Returns the current state of the blob-cron container.",
+        "description": "Returns the current state of the blob-cron and reprocess-all containers.",
         "operationId": "getState",
         "security": [
           {
@@ -144,11 +211,65 @@
         ],
         "responses": {
           "200": {
-            "description": "Container state.",
+            "description": "Container states.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ContainerState"
+                  "$ref": "#/components/schemas/AdminStateResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized."
+          }
+        }
+      }
+    },
+    "/admin/test-env": {
+      "get": {
+        "summary": "Check Worker env vars",
+        "description": "Returns a boolean map of whether each required and Infisical environment variable is set on the Worker.",
+        "operationId": "testEnv",
+        "security": [
+          {
+            "adminBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Env var presence map.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestEnvResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized."
+          }
+        }
+      }
+    },
+    "/admin/test-db": {
+      "get": {
+        "summary": "Test database connectivity",
+        "description": "Connects to Cloudflare D1 and returns total media_items count and pending notes_url count.",
+        "operationId": "testDb",
+        "security": [
+          {
+            "adminBearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "DB connectivity result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestDbResponse"
                 }
               }
             }
@@ -189,11 +310,23 @@
     "/admin/logs": {
       "get": {
         "summary": "Container raw logs",
-        "description": "Returns the full stdout/stderr buffer from the container since its last start.",
+        "description": "Returns the full stdout/stderr buffer from the container since its last start. Pass ?job=reprocess-all for the reprocess container.",
         "operationId": "getLogs",
         "security": [
           {
             "adminBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "job",
+            "in": "query",
+            "required": false,
+            "description": "Set to 'reprocess-all' to inspect the reprocess container logs.",
+            "schema": {
+              "type": "string",
+              "enum": ["blob-cron", "reprocess-all"]
+            }
           }
         ],
         "responses": {

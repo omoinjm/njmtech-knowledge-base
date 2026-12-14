@@ -1,8 +1,15 @@
 from njm_blob_cron.processing.base import FileProcessor
-from njm_blob_cron.config import CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_AI_API_TOKEN, CLOUDFLARE_AI_MODEL
+from njm_blob_cron.config import (
+    get_cloudflare_account_id,
+    get_cloudflare_ai_api_token,
+    get_cloudflare_ai_model,
+)
 from njm_blob_cron.blob_storage.base import BlobStorage
 import httpx
 import os
+
+MAX_TRANSCRIPT_CHARS = 32000
+
 
 class MarkdownTransformer(FileProcessor):
     """
@@ -12,39 +19,49 @@ class MarkdownTransformer(FileProcessor):
 
     def __init__(self, blob_storage: BlobStorage):
         self.blob_storage = blob_storage
-        self.account_id = CLOUDFLARE_ACCOUNT_ID
-        self.api_token = CLOUDFLARE_AI_API_TOKEN
-        self.model_id = CLOUDFLARE_AI_MODEL
+        self.account_id = get_cloudflare_account_id()
+        self.api_token = get_cloudflare_ai_api_token()
+        self.model_id = get_cloudflare_ai_model()
 
     def _build_prompt(self, text: str) -> str:
         """Builds the prompt for the AI model."""
+        truncated_text = text
+        if len(text) > MAX_TRANSCRIPT_CHARS:
+            truncated_text = f"{text[:MAX_TRANSCRIPT_CHARS]}\n\n[Transcript truncated due to length]"
+
         instructions = [
             "Read the provided transcript carefully.",
             "Remove all filler words (um, ah, like) and repetitive speech.",
-            "Organize the content into a logical hierarchy using H1, H2, and H3 headers.",
+            "Organize the content into a logical hierarchy using ## Summary at the top, followed by ## Key Moments (with timestamps when present), ## Key Points, and ## Action Items at the bottom.",
             "Use bullet points for lists and bold text for key terms or deadlines.",
-            "Add a 'Summary' section at the top and an 'Action Items' section at the bottom.",
             "Ensure the output is a valid .md file format.",
             "Do not include the prompt in the response.",
             "Only return the markdown.",
         ]
-        
+
         prompt = (
             "You are an expert technical writer who specializes in converting "
             "messy transcripts into clean, structured Markdown documentation.\n\n"
             f"{' '.join(instructions)}\n\n"
-            f"Please convert this transcript into a Markdown document:\n\n{text}"
+            f"Please convert this transcript into a Markdown document:\n\n{truncated_text}"
         )
         return prompt
 
     async def _run_ai(self, prompt: str) -> str:
         """Calls Cloudflare Workers AI's REST API and returns the model's text response."""
-        url = f"https://api.cloudflare.com/client/v4/accounts/{self.account_id}/ai/run/{self.model_id}"
+        account_id = self.account_id or get_cloudflare_account_id()
+        api_token = self.api_token or get_cloudflare_ai_api_token()
+        model_id = self.model_id or get_cloudflare_ai_model()
+
+        if not account_id or not api_token:
+            raise RuntimeError("Missing CLOUDFLARE_ACCOUNT_ID or CLOUDFLARE_AI_API_TOKEN")
+
+        url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{model_id}"
         async with httpx.AsyncClient(timeout=120.0) as client:
             response = await client.post(
                 url,
                 json={"messages": [{"role": "user", "content": prompt}]},
-                headers={"Authorization": f"Bearer {self.api_token}"},
+                headers={"Authorization": f"Bearer {api_token}"},
             )
         data = response.json()
 
@@ -53,15 +70,19 @@ class MarkdownTransformer(FileProcessor):
             message = "; ".join(e.get("message", "") for e in errors) or f"HTTP {response.status_code}"
             raise RuntimeError(f"Workers AI request failed: {message}")
 
-        return data["result"]["response"]
+        text = (data.get("result") or {}).get("response")
+        if not text or not str(text).strip():
+            raise RuntimeError("Workers AI returned an empty response")
+        return str(text)
 
     async def process(self, file_content: str, source_pathname: str) -> str:
         """
         Transforms the given text content into Markdown and saves it back to blob storage.
         """
+        model_id = self.model_id or get_cloudflare_ai_model()
         prompt = self._build_prompt(file_content)
 
-        print(f"Transforming '{source_pathname}' using model '{self.model_id}'...")
+        print(f"Transforming '{source_pathname}' using model '{model_id}'...")
 
         try:
             markdown_content = await self._run_ai(prompt)
