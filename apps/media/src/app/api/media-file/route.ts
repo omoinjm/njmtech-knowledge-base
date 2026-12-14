@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 import { env } from "@/lib/env";
 
 const ALLOWED_HOSTS = new Set(["api.blob.njmtech.co.za", "s3.njmtech.co.za"]);
-const API_BLOB_HOST = "api.blob.njmtech.co.za";
+const CHALLENGE_FREE_API_URL = "https://njmtech-upload-blob.njmalaza.workers.dev";
 const ALLOWED_HOST_SUFFIXES = [".r2.dev", ".r2.cloudflarestorage.com"];
 const ALLOWED_PATH_PREFIXES = ["/njmtech-blob-api/yt-transcribe/", "/public-media/"];
 
@@ -21,16 +21,28 @@ function inferContentType(pathname: string, kind: string | null): string {
 
 function buildCandidateUrls(source: URL): URL[] {
   if (source.hostname === "s3.njmtech.co.za") {
-    const fallback = new URL(`https://${API_BLOB_HOST}/api/v1/blob/download`);
+    const apiUrls = [env.uploadBlobApiUrl, CHALLENGE_FREE_API_URL];
+    const candidates = apiUrls
+      .filter((value, index, values) => values.indexOf(value) === index)
+      .map((value) => {
+        const candidate = new URL(value);
+        candidate.pathname = "/api/v1/blob/download";
+        candidate.search = "";
+        return candidate;
+      });
     const marker = ["/yt-transcribe/", "/public-media/"].find((value) =>
       source.pathname.includes(value)
     );
     if (marker) {
-      fallback.searchParams.set("pathname", source.pathname.slice(1));
+      for (const candidate of candidates) {
+        candidate.searchParams.set("pathname", source.pathname.slice(1));
+      }
     } else {
-      fallback.searchParams.set("url", source.toString());
+      for (const candidate of candidates) {
+        candidate.searchParams.set("url", source.toString());
+      }
     }
-    return [fallback];
+    return candidates;
   }
   return [source];
 }
@@ -41,7 +53,7 @@ async function fetchUpstreamMediaFile(source: URL): Promise<Response> {
   let lastResponse: Response | null = null;
 
   for (const candidate of candidates) {
-    const shouldAttachBearer = candidate.hostname === API_BLOB_HOST;
+    const shouldAttachBearer = candidate.pathname === "/api/v1/blob/download";
     const response = await fetch(candidate, {
       cache: "no-store",
       headers: shouldAttachBearer && token ? { Authorization: `Bearer ${token}` } : undefined,

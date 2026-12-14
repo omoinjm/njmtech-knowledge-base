@@ -7,6 +7,7 @@
 		"python_workers",
 		"python_dedicated_snapshot"
 	],
+	"workers_dev": true,
 	"triggers": {
 		"crons": ["0 */6 * * *"]
 	},
