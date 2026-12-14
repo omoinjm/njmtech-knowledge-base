@@ -213,16 +213,16 @@ async def list_blobs(settings):
             params=params,
         )
 
-    if response.status != 200:
-        # R2/S3 error bodies are XML, not JSON — response.text() can only be
-        # called once (the Workers fetch Response body is a single-use
-        # stream), so don't try response.json() first and fall back on
-        # failure: by the time .json() fails, the stream is already spent
-        # and .text() raises BodyUsedError, masking the real S3 error.
-        details = await response.text()
-        raise RuntimeError(
-            f"Blob API request failed (status {response.status}): {details}"
-        )
+        if response.status != 200:
+            # R2/S3 error bodies are XML, not JSON — response.text() can only be
+            # called once (the Workers fetch Response body is a single-use
+            # stream), so don't try response.json() first and fall back on
+            # failure: by the time .json() fails, the stream is already spent
+            # and .text() raises BodyUsedError, masking the real S3 error.
+            details = await response.text()
+            raise RuntimeError(
+                f"Blob API request failed (status {response.status}): {details}"
+            )
 
         page_items, is_truncated, next_token = _parse_list_response(await response.text())
         blobs_list.extend(page_items)
