@@ -28,7 +28,7 @@ A modern, fast dashboard for managing and exploring social media content. Suppor
 
 - Node.js 18+
 - A [Cloudflare D1](https://developers.cloudflare.com/d1/) database, and a Cloudflare API token scoped to D1 edit
-- A [GitHub Models](https://github.com/marketplace/models) token (for AI categorization)
+- A Cloudflare API token with Workers AI access (for AI categorization)
 
 ### Environment Variables
 
@@ -36,7 +36,7 @@ The app supports two modes for secrets:
 
 **Option A — Infisical (recommended for staging/prod)**
 
-Store `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_D1_DATABASE_ID`, `CLOUDFLARE_D1_API_TOKEN`, and `GITHUB_TOKEN` as secrets inside Infisical, then provide only the bootstrap credentials locally:
+Store `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_D1_DATABASE_ID`, `CLOUDFLARE_D1_API_TOKEN`, and `CLOUDFLARE_AI_API_TOKEN` as secrets inside Infisical, then provide only the bootstrap credentials locally:
 
 ```env
 # .env.local — bootstrap only
@@ -58,7 +58,8 @@ If none of the `INFISICAL_*` vars are present, the app falls back to whatever is
 CLOUDFLARE_ACCOUNT_ID=your_cloudflare_account_id
 CLOUDFLARE_D1_DATABASE_ID=your_d1_database_id
 CLOUDFLARE_D1_API_TOKEN=your_d1_scoped_api_token
-GITHUB_TOKEN=your_github_models_token
+CLOUDFLARE_AI_API_TOKEN=your_workers_ai_token
+MEDIA_AI_MODEL=@cf/meta/llama-3.3-70b-instruct-fp8-fast
 ```
 
 **Option C — local SQLite replica (fully offline dev)**

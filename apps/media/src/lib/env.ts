@@ -49,4 +49,10 @@ export const env = {
   get uploadBlobApiUrl() { return process.env.UPLOAD_BLOB_API_URL || process.env.BLOB_API_URL || "https://api.blob.njmtech.co.za"; },
   /** Bearer token for the upload-blob API */
   get uploadBlobApiToken() { return requireEnv("UPLOAD_BLOB_API_TOKEN", { optional: true }); },
+  /** Cloudflare API token authorized to run Workers AI models */
+  get cloudflareAiApiToken() { return requireEnv("CLOUDFLARE_AI_API_TOKEN", { optional: true }); },
+  /** Optional text model override for media categorization */
+  get cloudflareAiModel() {
+    return process.env.MEDIA_AI_MODEL || "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+  },
 } as const;
