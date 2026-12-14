@@ -187,7 +187,7 @@ export async function updatePublicMediaCategory(
           item: {
             ...entry.item,
             category,
-            tags,
+            tags: tags.length > 0 ? tags : entry.item.tags,
             title: title || entry.item.title,
           },
         }

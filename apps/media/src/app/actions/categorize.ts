@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidateTag } from "next/cache";
 import { dbGetById, dbUpdateCategory } from "@/lib/db";
 import { categorizeTranscript } from "@/lib/categorize";
 import type { ActionResponse, CategorizeResult } from "@/types/api";
@@ -33,6 +34,10 @@ export async function categorizeItem(
       result.tags,
       needsTitleFix ? result.title : undefined,
     );
+    revalidateTag("media");
+    if (existing?.knowledgeBaseId) {
+      revalidateTag(`media:${existing.knowledgeBaseId}`);
+    }
     
     return {
       success: true,
