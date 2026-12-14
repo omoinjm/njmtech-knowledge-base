@@ -79,11 +79,14 @@ async def handle_blob_routes(request, env, method, path, query):
 
         pathname = _extract_object_key_from_url(settings, source_url)
         storage_prefix = settings.BLOB_PREFIX.rstrip("/")
-        if not pathname.startswith(storage_prefix + "/"):
-            if pathname.startswith(("yt-transcribe/", "public-media/")):
-                pathname = f"{storage_prefix}/{pathname}"
-            else:
-                pathname = ""
+        path_marker = next(
+            (marker for marker in ("yt-transcribe/", "public-media/") if marker in pathname),
+            None,
+        )
+        if path_marker:
+            pathname = f"{storage_prefix}/{pathname[pathname.index(path_marker):]}"
+        else:
+            pathname = ""
 
         if (
             not pathname.endswith((".txt", ".md"))
