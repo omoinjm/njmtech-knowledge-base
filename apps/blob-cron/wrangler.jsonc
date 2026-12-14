@@ -4,7 +4,7 @@
   "main": "./worker.mjs",
   "compatibility_date": "2026-05-02",
   "triggers": {
-    "crons": ["* * * * *"]
+    "crons": ["*/15 * * * *"]
   },
   "containers": [
     {
@@ -26,5 +26,8 @@
       "tag": "v1",
       "new_sqlite_classes": ["BlobCronContainer"]
     }
-  ]
+  ],
+  "observability": {
+    "enabled": true
+  }
 }

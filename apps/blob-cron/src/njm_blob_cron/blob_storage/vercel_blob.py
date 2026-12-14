@@ -1,13 +1,16 @@
 from typing import List, Dict, Any
 import os
+from urllib.parse import urlparse
 import httpx
 
 from njm_blob_cron.blob_storage.base import BlobStorage
 from njm_blob_cron.config import (
-    ROOT_SCAN_FOLDER,
+    get_root_scan_folder,
     get_upload_blob_api_token,
     get_upload_blob_api_url,
 )
+
+TRUSTED_AUTH_HOSTS = {"api.blob.njmtech.co.za", "s3.njmtech.co.za"}
 
 
 import logging
@@ -101,8 +104,15 @@ class BlobAPIStorage(BlobStorage):
                 if not url:
                     raise FileNotFoundError(f"Blob URL for '{pathname}' not found.")
 
-            async with httpx.AsyncClient() as client:
-                resp = await client.get(url)
+            parsed = urlparse(url)
+            base_host = urlparse(self.base_url).hostname
+            should_attach_auth = parsed.hostname in TRUSTED_AUTH_HOSTS or (
+                base_host is not None and parsed.hostname == base_host
+            )
+            request_headers = self.headers if should_attach_auth else None
+
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                resp = await client.get(url, headers=request_headers)
                 resp.raise_for_status()
                 return resp.content
         except Exception as e:
@@ -114,9 +124,9 @@ class BlobAPIStorage(BlobStorage):
         Uploads content using the /api/v1/blob/upload endpoint.
         """
         try:
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(timeout=60.0) as client:
                 clean_path = pathname
-                prefix = f"{ROOT_SCAN_FOLDER}/"
+                prefix = f"{get_root_scan_folder()}/"
                 if pathname.startswith(prefix):
                     clean_path = pathname[len(prefix):]
 
@@ -152,7 +162,7 @@ class BlobAPIStorage(BlobStorage):
         Deletes a blob using the /api/v1/blob/delete endpoint.
         """
         try:
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(timeout=60.0) as client:
                 target_url = f"{self.base_url}/api/v1/blob/delete"
 
                 response = await client.delete(
@@ -165,7 +175,7 @@ class BlobAPIStorage(BlobStorage):
                     return True
 
                 clean_path = pathname
-                prefix = f"{ROOT_SCAN_FOLDER}/"
+                prefix = f"{get_root_scan_folder()}/"
                 if pathname.startswith(prefix):
                     clean_path = pathname[len(prefix):]
 

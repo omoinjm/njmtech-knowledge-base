@@ -1,9 +1,9 @@
 import logging
 import httpx
 from njm_blob_cron.config import (
-    CLOUDFLARE_ACCOUNT_ID,
-    CLOUDFLARE_D1_DATABASE_ID,
-    CLOUDFLARE_D1_API_TOKEN,
+    get_cloudflare_account_id,
+    get_cloudflare_d1_api_token,
+    get_cloudflare_d1_database_id,
 )
 
 
@@ -34,14 +34,20 @@ class DatabasePool:
         if not self._client:
             await self.connect()
 
+        account_id = get_cloudflare_account_id()
+        database_id = get_cloudflare_d1_database_id()
+        api_token = get_cloudflare_d1_api_token()
+        if not account_id or not database_id or not api_token:
+            raise RuntimeError("Missing Cloudflare D1 credentials (CLOUDFLARE_ACCOUNT_ID / CLOUDFLARE_D1_DATABASE_ID / CLOUDFLARE_D1_API_TOKEN)")
+
         url = (
-            f"https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}"
-            f"/d1/database/{CLOUDFLARE_D1_DATABASE_ID}/query"
+            f"https://api.cloudflare.com/client/v4/accounts/{account_id}"
+            f"/d1/database/{database_id}/query"
         )
         response = await self._client.post(
             url,
             json={"sql": query, "params": params},
-            headers={"Authorization": f"Bearer {CLOUDFLARE_D1_API_TOKEN}"},
+            headers={"Authorization": f"Bearer {api_token}"},
         )
         data = response.json()
 
