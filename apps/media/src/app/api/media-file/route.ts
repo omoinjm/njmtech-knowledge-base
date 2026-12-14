@@ -22,7 +22,14 @@ function inferContentType(pathname: string, kind: string | null): string {
 function buildCandidateUrls(source: URL): URL[] {
   if (source.hostname === "s3.njmtech.co.za") {
     const fallback = new URL(`https://${API_BLOB_HOST}/api/v1/blob/download`);
-    fallback.searchParams.set("url", source.toString());
+    const marker = ["/yt-transcribe/", "/public-media/"].find((value) =>
+      source.pathname.includes(value)
+    );
+    if (marker) {
+      fallback.searchParams.set("pathname", source.pathname.slice(1));
+    } else {
+      fallback.searchParams.set("url", source.toString());
+    }
     return [fallback];
   }
   return [source];

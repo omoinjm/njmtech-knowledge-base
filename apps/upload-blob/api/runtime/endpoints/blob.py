@@ -69,15 +69,16 @@ async def handle_blob_routes(request, env, method, path, query):
     if method == "GET" and normalized_path == "/api/v1/blob/download":
         settings = await _require_authorized_settings(request, env)
         source_url = query.get("url", [None])[0]
-        if not source_url:
+        requested_path = query.get("pathname", [None])[0]
+        if not source_url and not requested_path:
             raise RuntimeHTTPError(
                 status=400,
-                detail="url query parameter is required",
+                detail="url or pathname query parameter is required",
                 title="Bad Request",
                 type_url="https://example.com/errors/bad-request",
             )
 
-        pathname = _extract_object_key_from_url(settings, source_url)
+        pathname = requested_path or _extract_object_key_from_url(settings, source_url)
         storage_prefix = settings.BLOB_PREFIX.rstrip("/")
         path_marker = next(
             (marker for marker in ("yt-transcribe/", "public-media/") if marker in pathname),
