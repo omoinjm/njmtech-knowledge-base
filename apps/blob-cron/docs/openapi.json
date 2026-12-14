@@ -91,6 +91,7 @@
           "CLOUDFLARE_D1_DATABASE_ID": { "type": "boolean" },
           "CLOUDFLARE_D1_API_TOKEN": { "type": "boolean" },
           "CLOUDFLARE_AI_API_TOKEN": { "type": "boolean" },
+          "BLOB_CRON_AI_MODEL": { "type": "boolean" },
           "CLOUDFLARE_AI_MODEL": { "type": "boolean" },
           "ROOT_SCAN_FOLDER": { "type": "boolean" },
           "INFISICAL_ENABLED": { "type": "boolean" },

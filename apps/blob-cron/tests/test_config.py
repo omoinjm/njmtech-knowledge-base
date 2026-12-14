@@ -80,3 +80,12 @@ def test_load_secrets_accepts_universal_auth_env_vars(monkeypatch):
     assert captured["client_id"] == "ua-id"
     assert captured["client_secret"] == "ua-secret"
     assert os.environ["CLOUDFLARE_AI_API_TOKEN"] == "loaded-token"
+
+
+def test_get_cloudflare_ai_model_ignores_whisper_and_prefers_blob_cron_var(monkeypatch):
+    monkeypatch.setenv("BLOB_CRON_AI_MODEL", "@cf/openai/whisper-large-v3-turbo")
+    monkeypatch.setenv("CLOUDFLARE_AI_MODEL", "@cf/openai/whisper-large-v3-turbo")
+    assert config.get_cloudflare_ai_model() == "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+
+    monkeypatch.setenv("BLOB_CRON_AI_MODEL", "@cf/meta/llama-3.1-8b-instruct")
+    assert config.get_cloudflare_ai_model() == "@cf/meta/llama-3.1-8b-instruct"

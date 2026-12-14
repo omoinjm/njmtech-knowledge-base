@@ -30,8 +30,39 @@ def get_cloudflare_ai_api_token():
     return os.getenv("CLOUDFLARE_AI_API_TOKEN")
 
 
+import logging
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_TEXT_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+NON_TEXT_AI_MODEL_MARKERS = ("whisper", "deepgram", "melotts", "flux", "stable-diffusion")
+
+
 def get_cloudflare_ai_model():
-    return os.getenv("CLOUDFLARE_AI_MODEL") or "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+    dedicated = (os.getenv("BLOB_CRON_AI_MODEL") or "").strip()
+    if dedicated and not any(marker in dedicated.lower() for marker in NON_TEXT_AI_MODEL_MARKERS):
+        return dedicated
+    if dedicated:
+        logger.warning(
+            "Ignoring non-text BLOB_CRON_AI_MODEL '%s'; using default text model '%s'.",
+            dedicated,
+            DEFAULT_TEXT_AI_MODEL,
+        )
+
+    shared = (os.getenv("CLOUDFLARE_AI_MODEL") or "").strip()
+    if shared:
+        lowered = shared.lower()
+        if any(marker in lowered for marker in NON_TEXT_AI_MODEL_MARKERS):
+            logger.warning(
+                "Ignoring non-text CLOUDFLARE_AI_MODEL '%s'; using default text model '%s'. "
+                "Set BLOB_CRON_AI_MODEL to override for blob-cron.",
+                shared,
+                DEFAULT_TEXT_AI_MODEL,
+            )
+            return DEFAULT_TEXT_AI_MODEL
+        return shared
+
+    return DEFAULT_TEXT_AI_MODEL
 
 
 def get_root_scan_folder():

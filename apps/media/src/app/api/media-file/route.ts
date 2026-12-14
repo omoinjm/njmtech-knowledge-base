@@ -35,7 +35,7 @@ async function fetchUpstreamMediaFile(source: URL): Promise<Response> {
   let lastResponse: Response | null = null;
 
   for (const candidate of candidates) {
-    const shouldAttachBearer = candidate.hostname === API_BLOB_HOST || candidate.hostname === "s3.njmtech.co.za";
+    const shouldAttachBearer = candidate.hostname === API_BLOB_HOST;
     const response = await fetch(candidate, {
       cache: "no-store",
       headers: shouldAttachBearer && token ? { Authorization: `Bearer ${token}` } : undefined,
