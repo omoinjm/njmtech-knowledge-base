@@ -4,7 +4,10 @@ from api.runtime.auth import authorize
 from api.runtime.blob_client import (
     build_blob_pathname,
     delete_blob,
+    _extract_object_key_from_url,
+    _object_storage_url,
     list_blobs,
+    _signed_fetch,
     upload_blob,
 )
 from api.runtime.cache import BLOB_FILES_CACHE_KEY, cache_get_json, cache_set_json
@@ -62,6 +65,48 @@ async def handle_blob_routes(request, env, method, path, query):
             },
             headers=response_headers,
         )
+
+    if method == "GET" and normalized_path == "/api/v1/blob/download":
+        settings = await _require_authorized_settings(request, env)
+        source_url = query.get("url", [None])[0]
+        if not source_url:
+            raise RuntimeHTTPError(
+                status=400,
+                detail="url query parameter is required",
+                title="Bad Request",
+                type_url="https://example.com/errors/bad-request",
+            )
+
+        pathname = _extract_object_key_from_url(settings, source_url)
+        allowed_prefixes = (
+            settings.BLOB_PREFIX.rstrip("/") + "/",
+            "public-media/",
+        )
+        if (
+            not pathname.endswith((".txt", ".md"))
+            or not any(pathname.startswith(prefix) for prefix in allowed_prefixes)
+        ):
+            raise RuntimeHTTPError(
+                status=403,
+                detail="Unsupported blob path",
+                title="Forbidden",
+                type_url="https://example.com/errors/forbidden",
+            )
+
+        response = await _signed_fetch(
+            settings,
+            "GET",
+            _object_storage_url(settings, pathname),
+        )
+        if response.status != 200:
+            details = await response.text()
+            raise RuntimeHTTPError(
+                status=response.status,
+                detail=f"Blob download failed: {details}",
+                title="Blob download failed",
+                type_url="https://example.com/errors/blob-download",
+            )
+        return response
 
     if method == "POST" and normalized_path in ("/api/v1/upload", "/api/v1/blob/upload"):
         settings = await _require_authorized_settings(request, env)
