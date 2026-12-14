@@ -20,13 +20,12 @@ function inferContentType(pathname: string, kind: string | null): string {
 }
 
 function buildCandidateUrls(source: URL): URL[] {
-  const candidates = [source];
   if (source.hostname === "s3.njmtech.co.za") {
     const fallback = new URL(`https://${API_BLOB_HOST}/api/v1/blob/download`);
     fallback.searchParams.set("url", source.toString());
-    candidates.push(fallback);
+    return [fallback, source];
   }
-  return candidates;
+  return [source];
 }
 
 async function fetchUpstreamMediaFile(source: URL): Promise<Response> {

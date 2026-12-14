@@ -78,13 +78,16 @@ async def handle_blob_routes(request, env, method, path, query):
             )
 
         pathname = _extract_object_key_from_url(settings, source_url)
-        allowed_prefixes = (
-            settings.BLOB_PREFIX.rstrip("/") + "/",
-            "public-media/",
-        )
+        storage_prefix = settings.BLOB_PREFIX.rstrip("/")
+        if not pathname.startswith(storage_prefix + "/"):
+            if pathname.startswith(("yt-transcribe/", "public-media/")):
+                pathname = f"{storage_prefix}/{pathname}"
+            else:
+                pathname = ""
+
         if (
             not pathname.endswith((".txt", ".md"))
-            or not any(pathname.startswith(prefix) for prefix in allowed_prefixes)
+            or not pathname.startswith(storage_prefix + "/")
         ):
             raise RuntimeHTTPError(
                 status=403,
