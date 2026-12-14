@@ -23,7 +23,7 @@ function buildCandidateUrls(source: URL): URL[] {
   if (source.hostname === "s3.njmtech.co.za") {
     const fallback = new URL(`https://${API_BLOB_HOST}/api/v1/blob/download`);
     fallback.searchParams.set("url", source.toString());
-    return [fallback, source];
+    return [fallback];
   }
   return [source];
 }
@@ -82,7 +82,14 @@ export async function GET(request: NextRequest): Promise<Response> {
 
   const upstream = await fetchUpstreamMediaFile(upstreamUrl);
   if (!upstream.ok) {
-    return new Response("Failed to fetch media file", { status: upstream.status });
+    const details = await upstream.text();
+    return new Response(details || "Failed to fetch media file", {
+      status: upstream.status,
+      headers: {
+        "Cache-Control": "no-store",
+        "Content-Type": upstream.headers.get("content-type") || "text/plain; charset=utf-8",
+      },
+    });
   }
 
   const body = await upstream.text();
