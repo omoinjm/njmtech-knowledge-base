@@ -323,6 +323,71 @@ WORKER_OPENAPI = {
                 },
             }
         },
+        "/api/v1/blob/download": {
+            "get": {
+                "summary": "Download a text or Markdown file",
+                "description": "Authenticates the request, reads a .txt or .md object from R2 using the Worker credentials, and streams its contents.",
+                "security": [{"bearerAuth": []}],
+                "parameters": [
+                    {
+                        "name": "url",
+                        "in": "query",
+                        "required": True,
+                        "schema": {"type": "string", "format": "uri"},
+                        "description": "Public or storage URL identifying the .txt or .md object.",
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "File contents.",
+                        "content": {
+                            "text/plain": {"schema": {"type": "string"}},
+                            "text/markdown": {"schema": {"type": "string"}},
+                        },
+                    },
+                    "400": {
+                        "description": "Missing URL.",
+                        "content": {
+                            "application/json": {
+                                "schema": {"$ref": "#/components/schemas/ErrorEnvelope"}
+                            }
+                        },
+                    },
+                    "401": {
+                        "description": "Unauthorized.",
+                        "content": {
+                            "application/json": {
+                                "schema": {"$ref": "#/components/schemas/ErrorEnvelope"}
+                            }
+                        },
+                    },
+                    "403": {
+                        "description": "Unsupported file path.",
+                        "content": {
+                            "application/json": {
+                                "schema": {"$ref": "#/components/schemas/ErrorEnvelope"}
+                            }
+                        },
+                    },
+                    "404": {
+                        "description": "File not found.",
+                        "content": {
+                            "application/json": {
+                                "schema": {"$ref": "#/components/schemas/ErrorEnvelope"}
+                            }
+                        },
+                    },
+                    "500": {
+                        "description": "Internal server error.",
+                        "content": {
+                            "application/json": {
+                                "schema": {"$ref": "#/components/schemas/ErrorEnvelope"}
+                            }
+                        },
+                    },
+                },
+            }
+        },
         "/api/v1/upload": {
             "post": {
                 "summary": "Upload a file",
