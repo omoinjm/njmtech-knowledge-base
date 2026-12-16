@@ -11,6 +11,12 @@ interface AnthropicMessageResponse {
   content: Array<{ type: string; text?: string }>;
 }
 
+interface WorkersAIResponse {
+  success?: boolean;
+  errors?: Array<{ message?: string }>;
+  result?: { response?: unknown };
+}
+
 const NOTES_SYSTEM_PROMPT = `You are a structured notes assistant. Given a video transcript, produce well-formatted Markdown notes.
 
 Include:
@@ -20,6 +26,43 @@ Include:
 - ## Action Items (If any practical takeaways)
 
 Use proper Markdown formatting. Be concise but comprehensive. Ensure timestamps are included for key moments.`;
+
+async function callWorkersAI(
+  messages: Array<{ role: "system" | "user"; content: string }>,
+  maxTokens: number,
+): Promise<string> {
+  const accountId = env.cloudflareAccountId;
+  const apiToken = env.cloudflareAiApiToken;
+
+  if (!accountId || !apiToken) {
+    throw new Error("AI services are not configured.");
+  }
+
+  const response = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${env.cloudflareAiModel}`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ messages, max_tokens: maxTokens }),
+      signal: AbortSignal.timeout(120_000),
+    },
+  );
+  const payload = (await response.json()) as WorkersAIResponse;
+
+  if (!response.ok || !payload.success) {
+    const message = payload.errors?.map((error) => error.message).filter(Boolean).join("; ");
+    throw new Error(`Workers AI request failed: ${message || `HTTP ${response.status}`}`);
+  }
+
+  const text = payload.result?.response;
+  if (typeof text !== "string" || !text.trim()) {
+    throw new Error("Workers AI returned an empty response");
+  }
+  return text.trim();
+}
 
 /**
  * Fetches captions/subtitles for a YouTube video.
@@ -244,26 +287,19 @@ export async function generateTranscriptQuestions(
   title: string
 ): Promise<string[]> {
   try {
-    const token = env.githubToken;
-    if (!token) return [];
-    
-    const client = new OpenAI({ baseURL: "https://models.inference.ai.azure.com", apiKey: token });
-    const response = await client.chat.completions.create({
-      model: "gpt-4o-mini",
-      messages: [
+    const content = await callWorkersAI(
+      [
         {
           role: "system",
-          content: "You are a helpful assistant that generates exactly 4 short, engaging questions based on a transcript. Your response MUST be a JSON array of strings. Do not include any other text."
+          content: "You are a helpful assistant that generates exactly 4 short, engaging questions based on a transcript. Your response MUST be a JSON array of strings. Do not include any other text.",
         },
         {
           role: "user",
-          content: `Title: "${title}"\nTranscript snippet: ${transcriptText.slice(0, 3000)}`
-        }
+          content: `Title: "${title}"\nTranscript snippet: ${transcriptText.slice(0, 3000)}`,
+        },
       ],
-      max_tokens: 300,
-    });
-    
-    const content = response.choices[0]?.message?.content?.trim() ?? "[]";
+      300,
+    );
     // Clean potential markdown blocks
     const cleanJson = content.replace(/^```json\n?/, "").replace(/\n?```$/, "").trim();
     const parsed = JSON.parse(cleanJson);
@@ -291,21 +327,18 @@ export async function answerTranscriptQuestion(
   title: string
 ): Promise<string> {
   try {
-    const token = env.githubToken;
-    if (!token) return "AI services are not configured.";
-    
-    const client = new OpenAI({ baseURL: "https://models.inference.ai.azure.com", apiKey: token });
-    const response = await client.chat.completions.create({
-      model: "gpt-4o-mini",
-      messages: [
-        { role: "system", content: `You are answering about "${title}".` },
-        { role: "user", content: `Question: ${question}\n\nTranscript: ${transcriptText.slice(0, 4000)}` }
+    return await callWorkersAI(
+      [
+        { role: "system", content: `You are answering questions about "${title}".` },
+        { role: "user", content: `Question: ${question}\n\nTranscript: ${transcriptText.slice(0, 4000)}` },
       ],
-      max_tokens: 400,
-    });
-    return response.choices[0]?.message?.content ?? "No answer";
+      400,
+    );
   } catch (err) {
     console.error("[answerTranscriptQuestion] Error:", err);
+    if (err instanceof Error && err.message === "AI services are not configured.") {
+      return err.message;
+    }
     return "Failed to get answer";
   }
 }
