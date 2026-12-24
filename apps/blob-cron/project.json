@@ -7,7 +7,7 @@
     "run": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "poetry run python main.py",
+        "command": "node ../../scripts/with-infisical-env.mjs -- env PYTHONPATH=src uv run --with httpx --with python-dotenv --with infisicalsdk python main.py",
         "cwd": "apps/blob-cron",
         "envFile": "environments/blob-cron.env"
       }
@@ -15,7 +15,7 @@
     "test": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "pytest",
+        "command": "node ../../scripts/with-infisical-env.mjs -- env PYTHONPATH=src uv run --with httpx --with python-dotenv --with infisicalsdk --with pytest --with pytest-asyncio pytest",
         "cwd": "apps/blob-cron",
         "envFile": "environments/blob-cron.env"
       }

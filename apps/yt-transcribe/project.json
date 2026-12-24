@@ -7,21 +7,21 @@
     "build": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "go build -o yt-transcribe .",
+        "command": "go build -tags=infisical -o yt-transcribe .",
         "cwd": "apps/yt-transcribe"
       }
     },
     "test": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "go test ./...",
+        "command": "node ../../scripts/with-infisical-env.mjs -- go test -tags=infisical ./...",
         "cwd": "apps/yt-transcribe"
       }
     },
     "serve": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "PORT=3000 go run .",
+        "command": "node ../../scripts/with-infisical-env.mjs -- env PORT=3000 go run -tags=infisical .",
         "cwd": "apps/yt-transcribe"
       }
     },

@@ -39,6 +39,13 @@
         }
       }
     },
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "node ../../scripts/with-infisical-env.mjs -- pnpm exec playwright test --pass-with-no-tests",
+        "cwd": "apps/media"
+      }
+    },
     "lint": {
       "executor": "@nx/eslint:lint",
       "options": {
