@@ -110,7 +110,11 @@ func TestHelperProcess(t *testing.T) {
 		os.Exit(1)
 	}
 
-	file, err := os.Create(outputFile + ".srt")
+	safeOutputFile, err := testOutputPath(outputFile + ".srt")
+	if err != nil {
+		os.Exit(1)
+	}
+	file, err := os.Create(safeOutputFile)
 	if err != nil {
 		os.Exit(1)
 	}
@@ -282,7 +286,11 @@ func TestHelperProcessContextInitFallback(t *testing.T) {
 		os.Exit(3)
 	}
 
-	file, err := os.Create(outputFile + ".srt")
+	safeOutputFile, err := testOutputPath(outputFile + ".srt")
+	if err != nil {
+		os.Exit(1)
+	}
+	file, err := os.Create(safeOutputFile)
 	if err != nil {
 		os.Exit(1)
 	}

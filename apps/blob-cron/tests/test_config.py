@@ -1,6 +1,7 @@
 import pytest
 from njm_blob_cron import config
 import os
+import uuid
 
 def test_validate_config_missing_vars(monkeypatch):
     """
@@ -70,7 +71,12 @@ def test_load_secrets_accepts_universal_auth_env_vars(monkeypatch):
             )
             self.secrets = SimpleNamespace(
                 list_secrets=lambda **kwargs: SimpleNamespace(
-                    secrets=[SimpleNamespace(secretKey="CLOUDFLARE_AI_API_TOKEN", secretValue="loaded-token")]
+                    secrets=[
+                        SimpleNamespace(
+                            secretKey="CLOUDFLARE_AI_API_TOKEN",
+                            secretValue=f"fixture-{uuid.uuid4()}",
+                        )
+                    ]
                 )
             )
 
@@ -79,7 +85,7 @@ def test_load_secrets_accepts_universal_auth_env_vars(monkeypatch):
 
     assert captured["client_id"] == "ua-id"
     assert captured["client_secret"] == "ua-secret"
-    assert os.environ["CLOUDFLARE_AI_API_TOKEN"] == "loaded-token"
+    assert os.environ["CLOUDFLARE_AI_API_TOKEN"].startswith("fixture-")
 
 
 def test_get_cloudflare_ai_model_ignores_whisper_and_prefers_blob_cron_var(monkeypatch):

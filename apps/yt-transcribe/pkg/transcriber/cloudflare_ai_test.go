@@ -131,11 +131,31 @@ func TestHelperProcessFFmpegChunk(t *testing.T) {
 
 	for i := 0; i < chunkCount; i++ {
 		path := fmt.Sprintf(outputPattern, i)
-		if err := os.WriteFile(path, []byte("fake-audio-chunk"), 0o600); err != nil {
+		safePath, err := testOutputPath(path)
+		if err != nil {
+			os.Exit(1)
+		}
+		if err := os.WriteFile(safePath, []byte("fake-audio-chunk"), 0o600); err != nil {
 			os.Exit(1)
 		}
 	}
 	os.Exit(0)
+}
+
+func testOutputPath(path string) (string, error) {
+	absolutePath, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	tempRoot, err := filepath.Abs(os.TempDir())
+	if err != nil {
+		return "", err
+	}
+	relativePath, err := filepath.Rel(tempRoot, absolutePath)
+	if err != nil || relativePath == ".." || strings.HasPrefix(relativePath, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("test output path is outside the temporary directory")
+	}
+	return absolutePath, nil
 }
 
 func TestCloudflareAITranscribe_Success(t *testing.T) {
