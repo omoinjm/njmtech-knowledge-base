@@ -17,6 +17,17 @@ const NON_TEXT_MODEL_MARKERS = [
   "stable-diffusion",
 ];
 
+function isAllowedTranscriptUrl(value: string): boolean {
+  if (/^data:/i.test(value) || /^blob:/i.test(value)) return true;
+
+  try {
+    const url = new URL(value);
+    return url.origin === new URL(env.uploadBlobApiUrl).origin;
+  } catch {
+    return false;
+  }
+}
+
 function parseCategorizationResponse(raw: unknown): CategorizeResult {
   let parsed: Partial<CategorizeResult>;
 
@@ -92,13 +103,26 @@ export async function categorizeTranscript(
   transcriptUrl: string
 ): Promise<CategorizeResult | null> {
   try {
+    if (!isAllowedTranscriptUrl(transcriptUrl)) {
+      throw new Error("Transcript URL is not an allowed local or upload-blob URL");
+    }
     const response = await fetch(transcriptUrl);
     if (!response.ok) return null;
 
-    const excerpt = (await response.text()).slice(0, 4000);
-    return await runCloudflareAI(excerpt);
+    return await categorizeTranscriptContent(await response.text());
   } catch (error) {
     console.error("[categorizeTranscript] Failed:", error);
+    return null;
+  }
+}
+
+export async function categorizeTranscriptContent(
+  transcript: string
+): Promise<CategorizeResult | null> {
+  try {
+    return await runCloudflareAI(transcript.slice(0, 4000));
+  } catch (error) {
+    console.error("[categorizeTranscriptContent] Failed:", error);
     return null;
   }
 }

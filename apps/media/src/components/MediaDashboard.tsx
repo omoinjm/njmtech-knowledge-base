@@ -13,6 +13,7 @@ import {
   answerTranscriptQuestion,
   categorizeItem,
   categorizeTranscriptAction,
+  categorizeTranscriptContentAction,
   createKnowledgeBase,
   generatePublicNotes,
   generatePublicTranscript,
@@ -440,7 +441,7 @@ export default function MediaDashboard({
       );
 
       let nextItems = await updatePublicMediaItem(item.id, activeKnowledgeBase.id, { transcriptUrl });
-      const categoryResult = await categorizeTranscriptAction(transcriptUrl);
+      const categoryResult = await categorizeTranscriptContentAction(result.data);
       if (categoryResult.success && categoryResult.data) {
         nextItems = await updatePublicMediaCategory(
           item.id,
@@ -476,11 +477,11 @@ export default function MediaDashboard({
         } API key is required. Add it in Public mode settings.`);
       }
 
-      const transcriptRes = await fetch(item.transcriptUrl);
-      if (!transcriptRes.ok) {
-        throw new Error("Failed to fetch transcript content");
+      const dataUrlMatch = item.transcriptUrl.match(/^data:[^,]+,(.*)$/);
+      if (!dataUrlMatch) {
+        throw new Error("Transcript must be stored as a local data URL before generating notes");
       }
-      const transcriptContent = await transcriptRes.text();
+      const transcriptContent = atob(dataUrlMatch[1]);
 
       const result = await generatePublicNotes({
         item: {

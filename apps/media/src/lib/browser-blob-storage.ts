@@ -24,7 +24,7 @@ export interface BlobLookupResult {
 }
 
 const BLOB_STORAGE_KEY = "mhs_public_blobs";
-const BLOB_KEY_STORAGE = "mhs_public_blobs_key";
+const BLOB_KEY_STORAGE = `${BLOB_STORAGE_KEY}_key`;
 
 /**
  * Loads and decrypts all blobs from localStorage.

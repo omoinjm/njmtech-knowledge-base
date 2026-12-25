@@ -2,7 +2,7 @@
 
 import { revalidateTag } from "next/cache";
 import { dbGetById, dbUpdateCategory } from "@/lib/db";
-import { categorizeTranscript } from "@/lib/categorize";
+import { categorizeTranscript, categorizeTranscriptContent } from "@/lib/categorize";
 import type { ActionResponse, CategorizeResult } from "@/types/api";
 
 /**
@@ -69,6 +69,19 @@ export async function categorizeTranscriptAction(
     return { success: true, data: result };
   } catch (err) {
     console.error("[categorizeTranscriptAction]", err);
+    return { success: false, error: err instanceof Error ? err.message : "Unknown error" };
+  }
+}
+
+export async function categorizeTranscriptContentAction(
+  transcript: string
+): Promise<ActionResponse<CategorizeResult>> {
+  try {
+    const result = await categorizeTranscriptContent(transcript);
+    if (!result) return { success: false, error: "Categorization returned no result" };
+    return { success: true, data: result };
+  } catch (err) {
+    console.error("[categorizeTranscriptContentAction]", err);
     return { success: false, error: err instanceof Error ? err.message : "Unknown error" };
   }
 }

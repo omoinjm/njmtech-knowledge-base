@@ -56,6 +56,7 @@ def test_load_secrets_accepts_universal_auth_env_vars(monkeypatch):
     monkeypatch.setenv("INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET", "ua-secret")
     monkeypatch.setenv("INFISICAL_PROJECT_ID", "proj-1")
     monkeypatch.delenv("CLOUDFLARE_AI_API_TOKEN", raising=False)
+    fixture_value = str(uuid.uuid4())
 
     captured = {}
 
@@ -74,7 +75,7 @@ def test_load_secrets_accepts_universal_auth_env_vars(monkeypatch):
                     secrets=[
                         SimpleNamespace(
                             secretKey="CLOUDFLARE_AI_API_TOKEN",
-                            secretValue=f"fixture-{uuid.uuid4()}",
+                            secretValue=fixture_value,
                         )
                     ]
                 )
@@ -85,7 +86,7 @@ def test_load_secrets_accepts_universal_auth_env_vars(monkeypatch):
 
     assert captured["client_id"] == "ua-id"
     assert captured["client_secret"] == "ua-secret"
-    assert os.environ["CLOUDFLARE_AI_API_TOKEN"].startswith("fixture-")
+    assert os.environ["CLOUDFLARE_AI_API_TOKEN"] == fixture_value
 
 
 def test_get_cloudflare_ai_model_ignores_whisper_and_prefers_blob_cron_var(monkeypatch):

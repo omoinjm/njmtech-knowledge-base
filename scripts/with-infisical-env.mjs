@@ -4,7 +4,16 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const ALLOWED_COMMANDS = new Set(["env", "go", "node", "nx", "pnpm", "pytest", "python", "uv"]);
+const COMMANDS = {
+  env: "env",
+  go: "go",
+  node: "node",
+  nx: "nx",
+  pnpm: "pnpm",
+  pytest: "pytest",
+  python: "python",
+  uv: "uv",
+};
 const BOOTSTRAP_KEYS = new Set([
   "INFISICAL_CLIENT_ID",
   "INFISICAL_CLIENT_SECRET",
@@ -105,12 +114,13 @@ try {
 }
 
 const [command, ...args] = process.argv.slice(separator + 1);
-if (!ALLOWED_COMMANDS.has(command)) {
+const executable = COMMANDS[command];
+if (!executable) {
   console.error(`[infisical] Unsupported command: ${command}`);
   process.exit(2);
 }
 
-const child = spawn(command, args, {
+const child = spawn(executable, args, {
   cwd: process.cwd(),
   env: process.env,
   shell: false,
@@ -130,6 +140,6 @@ child.on("exit", (code, signal) => {
 });
 
 child.on("error", (error) => {
-  console.error(`[infisical] Failed to start ${command}: ${error.message}`);
+  console.error(`[infisical] Failed to start ${executable}: ${error.message}`);
   process.exit(1);
 });
